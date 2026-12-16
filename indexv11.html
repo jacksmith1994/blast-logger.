@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blast Hole Logger</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f4f0;--card:#fff;--tx:#161614;--mu:#66665f;--ac:#0f6b57;--bd:#d9d9d2;--ok:#1b8a3a;--wn:#b45309;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121211;--card:#1d1d1b;--tx:#f2f2ec;--mu:#a2a29a;--ac:#4cc3a6;--bd:#34342f;--ok:#4ade80;--wn:#fbbf24}}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:16px/1.35 -apple-system,system-ui,Segoe UI,sans-serif;padding:12px;max-width:600px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
+button{font:inherit;border:0;border-radius:12px;padding:12px 14px;background:var(--ac);color:#fff;font-weight:700}
+button.g{background:transparent;color:var(--ac);border:1px solid var(--bd)}
+input[type=number],input[type=text],select{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--tx)}
+.row{display:flex;gap:8px;align-items:center}
+.mu{color:var(--mu);font-size:13px}
+.hole{display:flex;gap:8px;align-items:stretch;margin-top:6px}
+.hole button{width:72px;font-size:32px;padding:0}
+.hole input{font-size:44px;font-weight:800;text-align:center;flex:1;min-width:0}
+.last{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;transition:background .3s}
+.last div{text-align:center}.last b{display:block;font-size:40px;line-height:1.1}
+.flash{background:color-mix(in srgb,var(--ok) 25%,transparent);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:12px;color:var(--mu);text-align:right;font-weight:600;padding:4px}
+td{padding:9px 4px;text-align:right;border-top:1px solid var(--bd);font-size:18px}
+th:first-child,td:first-child{text-align:left}
+tr.cur td{background:color-mix(in srgb,var(--ac) 18%,transparent)}
+td.x{width:34px;color:var(--mu)}
+label{display:flex;gap:6px;align-items:center;font-size:14px}
+pre{font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:140px;overflow:auto;background:var(--bg);padding:6px;border-radius:8px}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="row"><button id="conn" style="flex:1">Connect rangefinder</button><button class="g" id="disc" style="display:none">Disconnect</button></div>
+  <div id="status" class="mu" style="margin-top:6px">Not connected (v11). Use Chrome (Android) or the Bluefy app (iPhone).</div>
+</div>
+
+<div class="card">
+  <div class="mu">JOB</div>
+  <div class="row" style="margin-top:6px"><select id="jobSel"></select><button class="g" id="newJob" style="flex:0 0 auto">New job</button></div>
+  <div id="newBox" style="display:none;margin-top:8px"><div class="row"><input id="jobName" type="text" placeholder="Job name"><button id="mk" style="flex:0 0 auto">Create</button></div></div>
+  <button class="g" id="delJob" style="margin-top:8px;width:100%">Delete this job</button>
+</div>
+
+<div class="card">
+  <div class="mu">HOLE NUMBER <span id="hs"></span></div>
+  <div class="hole"><button id="dn" class="g">&minus;</button><input id="hole" type="number" inputmode="numeric" value="1"><button id="up">+</button></div>
+  <div class="last" id="last">
+    <div><span class="mu">INCLINATION (from vertical)</span><b id="lInc">&ndash;</b></div>
+    <div><span class="mu">AZIMUTH</span><b id="lAz">&ndash;</b></div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="row" style="flex-wrap:wrap;gap:12px">
+    <label>Depth (m) <input id="depth" type="number" inputmode="decimal" value="20" style="width:80px"></label>
+    <label>Blocked above (&deg;) <input id="block" type="number" inputmode="decimal" value="40" style="width:70px"></label>
+    <label><input type="checkbox" id="voice" checked> Speak result</label>
+    <label><input type="checkbox" id="beep" checked> Beep</label>
+    <label><input type="checkbox" id="flip"> Flip azimuth 180&deg;</label>
+  </div>
+</div>
+
+<div class="card">
+  <table><thead><tr><th>Hole</th><th>Incl&deg;</th><th>Azimuth&deg;</th><th>Depth m</th><th></th></tr></thead><tbody id="body"></tbody></table>
+  <div id="empty" class="mu" style="padding:8px 0">No holes recorded in this job yet.</div>
+  <div class="row" style="margin-top:8px"><button id="share" style="flex:1">Share</button></div>
+  <div class="row" style="margin-top:8px"><button class="g" id="clr" style="flex:1">Clear holes</button></div>
+</div>
+
+<details class="card"><summary class="mu">Raw data from device</summary><pre id="raw">(nothing yet)</pre></details>
+
+<script>
+var $=function(i){return document.getElementById(i)};
+var SVC='86210100-f831-4395-b29d-e70977d5bf94';
+var OPT=[SVC,'battery_service','device_information','generic_access','generic_attribute','6e400001-b5a3-f393-e0a9-e50e24dcca9e','0000ffe0-0000-1000-8000-00805f9b34fb','0000fff0-0000-1000-8000-00805f9b34fb','0000ffe5-0000-1000-8000-00805f9b34fb','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000fe59-0000-1000-8000-00805f9b34fb','0000fee0-0000-1000-8000-00805f9b34fb'];
+var dev=null,buf='',flushT=null,pend={},pendT=0,rawLog='',ctx=null,wl=null,confH=false,confJ=false;
+var S={jobs:[],cur:null},set={depth:20,block:40,voice:true,beep:true,flip:false};
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,5)}
+try{
+  var rj=localStorage.getItem('bh_jobs');
+  if(rj){S=JSON.parse(rj)}
+  else{var old=JSON.parse(localStorage.getItem('bh_holes')||'{}');var id0=uid();S={jobs:[{id:id0,name:'Job 1',holes:old}],cur:id0}}
+  var ss=JSON.parse(localStorage.getItem('bh_set')||'{}');for(var k in ss)set[k]=ss[k];
+}catch(e){}
+if(!S.jobs||!S.jobs.length){var i0=uid();S={jobs:[{id:i0,name:'Job 1',holes:{}}],cur:i0}}
+function J(){for(var i=0;i<S.jobs.length;i++)if(S.jobs[i].id===S.cur)return S.jobs[i];S.cur=S.jobs[0].id;return S.jobs[0]}
+function H(){return J().holes}
+function save(){try{localStorage.setItem('bh_jobs',JSON.stringify(S));localStorage.setItem('bh_set',JSON.stringify(set))}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function cur(){return parseInt($('hole').value,10)||1}
+function nextFree(){var n=1,h=H();while(h[n])n++;return n}
+function setHole(n){$('hole').value=Math.max(1,n);render()}
+function f1(x){return (Math.round(x*10)/10).toFixed(1)}
+function render(){
+  var j=J(),hs=j.holes;
+  $('jobSel').innerHTML=S.jobs.map(function(x){return '<option value="'+x.id+'"'+(x.id===j.id?' selected':'')+'>'+esc(x.name)+'</option>'}).join('');
+  var keys=Object.keys(hs).map(Number).sort(function(a,b){return a-b}),h='';
+  keys.forEach(function(k){var r=hs[k];
+    var cells=r.blocked?'<td colspan="3" style="color:var(--wn);font-weight:700">BLOCKED</td>':'<td>'+f1(r.inc)+'</td><td>'+f1(r.az)+'</td><td>'+r.depth+'</td>';
+    h+='<tr class="'+(k===cur()?'cur':'')+'" onclick="setHole('+k+')"><td><b>'+k+'</b></td>'+cells+'<td class="x" onclick="event.stopPropagation();del('+k+')">&#10005;</td></tr>'});
+  $('body').innerHTML=h;$('empty').style.display=keys.length?'none':'';
+  $('hs').textContent=hs[cur()]?'— has data, next shot overwrites':'';
+  $('hs').style.color='var(--wn)';
+  $('depth').value=set.depth;$('block').value=set.block;$('voice').checked=set.voice;$('beep').checked=set.beep;$('flip').checked=set.flip;
+}
+function del(k){delete H()[k];save();render()}
+function chirp(){
+  if(!set.beep)return;
+  try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();var o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=880;g.gain.value=.3;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.18)}catch(e){}
+}
+function say(t){if(!set.voice)return;try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}catch(e){}}
+function commit(inc,az){
+  var iv=90-Math.abs(inc);
+  if(iv>set.block){
+    var nb=cur();H()[nb]={blocked:true,t:Date.now(),rawInc:inc,rawAz:az};save();
+    $('lInc').textContent='BLOCKED';$('lAz').textContent='\u2013';
+    $('last').classList.add('flash');setTimeout(function(){$('last').classList.remove('flash')},600);
+    chirp();say('Hole '+nb+' blocked.');
+    var nb2=nb+1;while(H()[nb2])nb2++;setHole(nb2);return;
+  }
+  var a=az+(set.flip?180:0);a=((a%360)+360)%360;
+  var n=cur();
+  H()[n]={inc:iv,az:a,depth:set.depth,t:Date.now(),rawInc:inc,rawAz:az};
+  save();
+  $('lInc').textContent=f1(iv);$('lAz').textContent=f1(a);
+  $('last').classList.add('flash');setTimeout(function(){$('last').classList.remove('flash')},600);
+  chirp();
+  say('Hole '+n+'. Inclination '+f1(iv)+'. Azimuth '+f1(a)+'.');
+  var nx=n+1;while(H()[nx])nx++;
+  setHole(nx);
+}
+function parse(line){
+  var tok=line.split(/[\s,*=]+/),o={};
+  if(tok[0]==='$PLTIT'&&tok[1]==='HV'){var dg=[];for(var j=2;j<tok.length-1;j++){if(tok[j+1].toUpperCase()==='D'&&!isNaN(parseFloat(tok[j])))dg.push(parseFloat(tok[j]))}if(dg.length>=2){o.AZ=dg[0];o.INC=dg[1]}return o;}
+  for(var i=0;i<tok.length-1;i++){var t=tok[i].toUpperCase();
+    if(t==='AZ'||t==='INC'){var v=parseFloat(tok[i+1]);if(!isNaN(v))o[t]=v}}
+  return o;
+}
+function processBuf(){
+  var parts=buf.split(/[\r\n]+/);buf=parts.pop();
+  if(buf.length>200)buf='';
+  parts.forEach(function(line){
+    if(!line.trim())return;
+    var o=parse(line);
+    if(o.AZ===undefined&&o.INC===undefined){$('status').textContent='Data received but not recognised. Open "Raw data" and send it to me.';return}
+    if(Date.now()-pendT>4000)pend={};
+    if(o.AZ!==undefined)pend.az=o.AZ;if(o.INC!==undefined)pend.inc=o.INC;pendT=Date.now();
+    if(pend.az!==undefined&&pend.inc!==undefined){var a=pend.az,i=pend.inc;pend={};commit(i,a)}
+    else $('status').textContent='Got part of a shot, waiting for the rest...';
+  });
+}
+function onData(ev){
+  var bytes=new Uint8Array(ev.target.value.buffer),txt=new TextDecoder().decode(bytes);
+  rawLog=(JSON.stringify(txt)+'\n'+rawLog).slice(0,3000);$('raw').textContent=rawLog;
+  buf+=txt;processBuf();
+  clearTimeout(flushT);flushT=setTimeout(function(){if(buf.trim()){buf+='\n';processBuf()}},500);
+}
+async function keepAwake(){try{if(navigator.wakeLock)wl=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&dev&&dev.gatt.connected)keepAwake()});
+async function connect(){
+  try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}
+  say('');
+  if(!navigator.bluetooth){$('status').textContent='Bluetooth not available here. On iPhone, open this link in the Bluefy app.';return}
+  try{
+    $('status').textContent='Choose your device...';
+    dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'TP360'},{services:[SVC]}],optionalServices:OPT});
+    $('status').textContent='Selected '+(dev.name||'device')+'. Opening connection...';
+    dev.addEventListener('gattserverdisconnected',function(){$('status').textContent='Disconnected. Tap Connect to reconnect.';$('conn').style.display='';$('disc').style.display='none'});
+    var tmo=function(p,ms,m){return Promise.race([p,new Promise(function(_,r){setTimeout(function(){r(new Error(m))},ms)})])};
+    var srv=await tmo(dev.gatt.connect(),15000,'timed out opening the connection');
+    $('status').textContent='Linked. Looking for data channels...';
+    var svcs=await tmo(srv.getPrimaryServices(),15000,'timed out listing services'),n=0;
+    for(var s of svcs){var chs=[];try{chs=await s.getCharacteristics()}catch(e){}
+      for(var c of chs){rawLog='CHAR '+c.uuid+' notify='+c.properties.notify+' indicate='+c.properties.indicate+' read='+c.properties.read+' write='+c.properties.write+'\n'+rawLog;$('raw').textContent=rawLog;
+        if(c.properties.notify||c.properties.indicate){try{await c.startNotifications();c.addEventListener('characteristicvaluechanged',onData);n++}catch(e){}}}}
+    $('status').textContent='Connected to '+(dev.name||'device')+' ('+n+' channel'+(n===1?'':'s')+'). Ready: shoot a hole.';
+    $('conn').style.display='none';$('disc').style.display='';keepAwake();
+  }catch(e){$('status').textContent='Could not connect: '+e.message}
+}
+$('conn').onclick=connect;
+$('disc').onclick=function(){if(dev&&dev.gatt.connected)dev.gatt.disconnect()};
+$('up').onclick=function(){setHole(cur()+1)};
+$('dn').onclick=function(){setHole(cur()-1)};
+$('hole').oninput=render;
+$('depth').onchange=function(){var v=parseFloat($('depth').value);if(v>0){set.depth=v;save()}};
+$('block').onchange=function(){var v=parseFloat($('block').value);if(v>0){set.block=v;save()}};
+['voice','beep','flip'].forEach(function(k){$(k).onchange=function(){set[k]=$(k).checked;save()}});
+
+$('jobSel').onchange=function(){S.cur=$('jobSel').value;save();setHole(nextFree())};
+$('newJob').onclick=function(){var b=$('newBox');b.style.display=b.style.display==='none'?'':'none';if(b.style.display==='')$('jobName').focus()};
+$('mk').onclick=function(){
+  var nm=$('jobName').value.trim()||('Job '+(S.jobs.length+1)),id=uid();
+  S.jobs.push({id:id,name:nm,holes:{}});S.cur=id;save();
+  $('jobName').value='';$('newBox').style.display='none';setHole(1);
+};
+$('delJob').onclick=function(){
+  if(!confJ){confJ=true;$('delJob').textContent='Tap again to delete "'+J().name+'" and its holes';setTimeout(function(){confJ=false;$('delJob').textContent='Delete this job'},3500);return}
+  S.jobs=S.jobs.filter(function(x){return x.id!==S.cur});
+  if(!S.jobs.length){var n0=uid();S.jobs.push({id:n0,name:'Job 1',holes:{}})}
+  S.cur=S.jobs[0].id;save();confJ=false;$('delJob').textContent='Delete this job';setHole(nextFree());
+};
+function makeCsv(){
+  var hs=H(),ks=Object.keys(hs).map(Number).sort(function(a,b){return a-b});
+  return 'Row,Holeid,Inclination,Azimuth,Depth\n'+ks.map(function(k){var r=hs[k];return r.blocked?[1,k,'BLOCKED','',''].join(','):[1,k,f1(r.inc),f1(r.az),r.depth].join(',')}).join('\n');
+}
+function note(id,t,orig){$(id).textContent=t;setTimeout(function(){$(id).textContent=orig},1500)}
+$('share').onclick=async function(){
+  var csv=makeCsv(),nm=J().name.replace(/[^a-z0-9]+/gi,'_')+'.csv';
+  try{
+    var f=new File([csv],nm,{type:'text/csv'});
+    if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f],title:J().name});
+    else if(navigator.share)await navigator.share({title:J().name,text:csv});
+    else{await navigator.clipboard.writeText(makeCsv());note('share','Copied (sharing not supported)','Share')}
+  }catch(e){if(e&&e.name!=='AbortError')note('share','Share failed','Share')}
+};
+$('clr').onclick=function(){
+  if(!confH){confH=true;$('clr').textContent='Tap again to erase';setTimeout(function(){confH=false;$('clr').textContent='Clear holes'},3000);return}
+  J().holes={};save();setHole(1);confH=false;$('clr').textContent='Clear holes';
+};
+$('hole').value=nextFree();
+render();
+</script>
+</body>
+</html>
